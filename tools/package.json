@@ -1,0 +1,9 @@
+{
+  "name": "playbook-dashboard-nightly",
+  "private": true,
+  "type": "module",
+  "description": "Nightly day close for the Playbook Dashboard (runs on GitHub Actions).",
+  "dependencies": {
+    "firebase-admin": "^12.7.0"
+  }
+}

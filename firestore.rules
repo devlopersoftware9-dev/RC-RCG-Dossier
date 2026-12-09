@@ -1,0 +1,81 @@
+rules_version = '2';
+// Playbook Dashboard — Firestore security rules (paste in Firebase console → Firestore → Rules → Publish).
+// Roles: Admin (everything) · Head (own tasks + reads the whole department's history) · Officer (only own data).
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function profPath() { return /databases/$(database)/documents/users/$(request.auth.uid); }
+    function prof() { return get(profPath()).data; }
+    function active() { return signedIn() && exists(profPath()) && prof().active == true; }
+    function admin() { return active() && prof().role == 'Admin'; }
+    function head() { return active() && prof().role == 'Head'; }
+    function setupDone() { return exists(/databases/$(database)/documents/meta/setup); }
+    function myLc() { return prof().username_lc; }
+    function myDept(d) { return head() && d.dept_lc == prof().dept_lc; }
+
+    // first-run flag (public so the login page knows whether to show "First-time setup")
+    match /meta/{id} {
+      allow read: if true;
+      allow create: if admin() && !setupDone();
+      allow update, delete: if false;
+    }
+
+    // username -> internal login e-mail (public, needed before login)
+    match /usernames/{name} {
+      allow read: if true;
+      allow create: if admin() || (signedIn() && !setupDone() && request.resource.data.uid == request.auth.uid);
+      allow update, delete: if admin();
+    }
+
+    match /users/{uid} {
+      allow read: if admin() || (signedIn() && uid == request.auth.uid);   // salaries etc. are private
+      allow create: if admin()
+        || (signedIn() && !setupDone() && uid == request.auth.uid && request.resource.data.role == 'Admin');
+      allow update: if admin()
+        || (active() && uid == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['last_login', 'closed_until', 'must_change']));
+      allow delete: if admin();
+    }
+
+    match /tasks/{id}    { allow read: if active(); allow write: if admin(); }
+    match /task_log/{id} { allow read, create, delete: if admin(); allow update: if false; }
+    match /settings/{id} { allow read: if active(); allow write: if admin(); }
+    match /monthly/{id}  { allow read: if active(); allow write: if admin(); }
+    match /logs/{id}     { allow create: if active(); allow read, delete: if admin(); }
+
+    // today's ticks; moved to /records when the day closes
+    match /marks/{id} {
+      allow read: if admin() || (active() && resource.data.user_lc == myLc()) || myDept(resource.data);
+      allow create, update: if admin()
+        || (active() && request.resource.data.user_lc == myLc() && request.resource.data.source in ['Portal', 'Extra', 'Trigger']);
+      allow delete: if admin() || (active() && resource.data.user_lc == myLc());
+    }
+
+    // evidence pictures (compressed JPEG stored in the doc)
+    match /evidence/{id} {
+      allow read: if admin() || (active() && resource.data.user_lc == myLc()) || (head() && resource.data.department.lower() == prof().dept_lc);
+      allow create: if admin() || (active() && request.resource.data.user_lc == myLc()
+        && request.resource.data.data is string && request.resource.data.data.size() < 900000);
+      allow update, delete: if admin();
+    }
+
+    // history: one record per task per due date. Daily: TRUE / FALSE. Weekly … : on time / Delayed (pending) / Delayed-Done.
+    match /records/{id} {
+      allow read: if admin() || (active() && resource.data.user_lc == myLc()) || myDept(resource.data);
+      allow create: if admin()
+        || (active() && request.resource.data.user_lc == myLc()
+            && request.resource.data.source in ['Portal', 'Extra', 'Trigger', 'Auto-Closed', 'Delayed']);
+      allow update: if admin()
+        // a tick saved again (same day)
+        || (active() && resource.data.user_lc == myLc() && request.resource.data.user_lc == myLc()
+            && resource.data.source in ['Portal', 'Extra', 'Trigger']
+            && request.resource.data.source in ['Portal', 'Extra', 'Trigger']
+            && request.resource.data.date == resource.data.date)
+        // a delayed item marked done by its own user
+        || (active() && resource.data.user_lc == myLc() && resource.data.pending == true
+            && request.resource.data.source == 'Delayed-Done' && request.resource.data.status == 1 && request.resource.data.pending == false
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'pending', 'done_date', 'delay_days', 'remarks', 'source', 'timestamp', 'by']));
+      allow delete: if admin();
+    }
+  }
+}

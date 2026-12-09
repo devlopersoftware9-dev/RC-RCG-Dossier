@@ -1,0 +1,7 @@
+{
+  "indexes": [
+    { "collectionGroup": "records", "queryScope": "COLLECTION", "fields": [ { "fieldPath": "user_lc", "order": "ASCENDING" }, { "fieldPath": "date", "order": "ASCENDING" } ] },
+    { "collectionGroup": "records", "queryScope": "COLLECTION", "fields": [ { "fieldPath": "dept_lc", "order": "ASCENDING" }, { "fieldPath": "date", "order": "ASCENDING" } ] }
+  ],
+  "fieldOverrides": []
+}
