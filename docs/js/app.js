@@ -8,8 +8,8 @@ import {
   getFirestore, doc, getDoc as _getDoc, getDocs as _getDocs, setDoc as _setDoc, updateDoc as _updateDoc, deleteDoc as _deleteDoc, collection, query, where,
   writeBatch as _writeBatch, addDoc as _addDoc, onSnapshot, orderBy, limit, runTransaction as _runTransaction, arrayUnion,
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
-import * as L from './logic.js?v=5';
-import { firebaseConfig, EMAIL_DOMAIN } from './firebase-config.js?v=5';
+import * as L from './logic.js?v=6';
+import { firebaseConfig, EMAIL_DOMAIN } from './firebase-config.js?v=6';
 
 const fbApp = initializeApp(firebaseConfig);
 const auth = getAuth(fbApp);
@@ -347,7 +347,7 @@ async function saveMonthly(ym, recs) {
   await setDoc(doc(db, 'monthly', ym), {
     month: ym, generated_at: nowText(),
     rows: m.rows.map((u) => ({ user: u.key, total: u.total, on_time: u.on_time, late: u.late, late_days: u.late_days, pending: u.pending,
-      daily_done: u.daily_done, daily_missed: u.daily_missed, pct: u.pct, grade: u.grade, salary: u.salary, deduct_pct: u.deduct_pct, fine: u.fine })),
+      daily_done: u.daily_done, daily_missed: u.daily_missed, pct: u.pct, grade: u.grade, salary: u.salary, deduct_pct: u.deduct_pct, pct_fine: u.pct_fine, task_fine: u.task_fine, fine: u.fine })),
   });
   return m.rows.length;
 }
@@ -791,16 +791,16 @@ async function renderEff(q) {
   if (my !== S.seq) return;
   const d = L.efficiency(recs, { ...f, sub_group: f.sub_group === '-' ? '' : f.sub_group }, S.settings, salaries(), S.isAdmin || S.isHead ? null : S.prof.username, t);
   const gLabel = (k) => (L.GROUP_BY.find(([v]) => v === k) || [k, k])[1];
-  const xrow = (r, sub) => [r.key, sub, r.total, r.on_time, r.late, r.late_days, r.avg_late, r.pending, r.pending_days, r.daily_done, r.daily_missed, r.pct, r.grade, ...(d.show_fine ? [r.salary || '', r.deduct_pct || '', r.fine || 0] : [])];
-  $('btnExp').onclick = () => exportXlsx(`Company_Branch_Report_${f.start}_to_${f.end}`, [gLabel(d.group_by), d.sub_group ? gLabel(d.sub_group) : 'Sub group', 'Tasks due', 'Done on time', 'Done late', 'Late days (total)', 'Avg late days', 'Still delayed', 'Delayed days so far', 'Daily done', 'Daily missed', 'Performance %', 'Grade', ...(d.show_fine ? ['Salary', 'Deduct %', 'Fine (Rs)'] : [])],
+  const xrow = (r, sub) => [r.key, sub, r.total, r.on_time, r.late, r.late_days, r.avg_late, r.pending, r.pending_days, r.daily_done, r.daily_missed, r.pct, r.grade, ...(d.salary_cols ? [r.salary || '', r.deduct_pct || '', r.pct_fine || 0] : []), ...(d.task_cols ? [r.task_fine || 0] : []), ...(d.show_fine ? [r.fine || 0] : [])];
+  $('btnExp').onclick = () => exportXlsx(`Company_Branch_Report_${f.start}_to_${f.end}`, [gLabel(d.group_by), d.sub_group ? gLabel(d.sub_group) : 'Sub group', 'Tasks due', 'Done on time', 'Done late', 'Late days (total)', 'Avg late days', 'Still delayed', 'Delayed days so far', 'Daily done', 'Daily missed', 'Performance %', 'Grade', ...(d.salary_cols ? ['Salary', 'Deduct %', 'Salary fine (Rs)'] : []), ...(d.task_cols ? ['Task fine (Rs)'] : []), ...(d.show_fine ? ['Total fine (Rs)'] : [])],
     [...d.rows.flatMap((r) => [xrow(r, d.sub_group ? 'ALL' : ''), ...(r.children || []).map((c) => xrow(c, c.sub))]), xrow(d.totals, 'TOTAL')]);
   const effRow = (g, isSub) => `<tr class="${isSub ? 'sub-row' : d.sub_group ? 'grp-total' : ''}"><td>${isSub ? '' : `<b>${esc(g.key)}</b>`}</td>${d.sub_group ? `<td>${isSub ? esc(g.sub) : '<span class="muted">All</span>'}</td>` : ''}
     <td>${g.total}</td><td class="text-success">${g.on_time}</td><td class="text-warning">${g.late}${g.late ? ` <span class="small muted">(${g.late_days} d, avg ${g.avg_late})</span>` : ''}</td>
     <td class="text-danger">${g.pending}${g.pending ? ` <span class="small muted">(${g.pending_days} d)</span>` : ''}</td><td class="text-success">${g.daily_done}</td><td class="text-danger">${g.daily_missed}</td>
-    <td>${pctBar(g.pct)}</td><td class="grade">${esc(g.grade)}</td>${d.show_fine ? `<td>${g.salary ? money(g.salary) : ''}</td><td>${g.deduct_pct ? g.deduct_pct + '%' : ''}</td><td><b>${money(g.fine)}</b></td>` : ''}</tr>`;
+    <td>${pctBar(g.pct)}</td><td class="grade">${esc(g.grade)}</td>${d.salary_cols ? `<td>${g.salary ? money(g.salary) : ''}</td><td>${g.deduct_pct ? g.deduct_pct + '%' : ''}</td><td>${money(g.pct_fine)}</td>` : ''}${d.task_cols ? `<td>${money(g.task_fine)}</td>` : ''}${d.show_fine ? `<td><b>${money(g.fine)}</b></td>` : ''}</tr>`;
   const T = d.totals;
   $('out').innerHTML = `<div class="mb-2"><span class="badge bg-secondary">Tasks due: ${T.total}</span> <span class="badge bg-success">On time: ${T.on_time}</span> <span class="badge bg-warning text-dark">Late: ${T.late} (${T.late_days} days)</span> <span class="badge bg-danger">Still delayed: ${T.pending}</span> <span class="badge bg-success">Daily done: ${T.daily_done}</span> <span class="badge bg-danger">Daily missed: ${T.daily_missed}</span> <span class="badge bg-primary">Performance: ${T.pct}%</span>${d.show_fine ? ` <span class="badge bg-dark">Fine: Rs ${money(T.fine)}</span>` : ''}</div>
-    <div class="table-wrap">${d.rows.length ? `<table class="table table-sm table-bordered table-hover tbl mb-0"><thead><tr><th>${esc(gLabel(d.group_by))}</th>${d.sub_group ? `<th>${esc(gLabel(d.sub_group))}</th>` : ''}<th>Tasks due</th><th>On time</th><th>Done late</th><th>Still delayed</th><th>Daily done</th><th>Daily missed</th><th style="min-width:170px">Performance</th><th>Grade</th>${d.show_fine ? '<th>Salary</th><th>Deduct %</th><th>Fine (Rs)</th>' : ''}</tr></thead><tbody>
+    <div class="table-wrap">${d.rows.length ? `<table class="table table-sm table-bordered table-hover tbl mb-0"><thead><tr><th>${esc(gLabel(d.group_by))}</th>${d.sub_group ? `<th>${esc(gLabel(d.sub_group))}</th>` : ''}<th>Tasks due</th><th>On time</th><th>Done late</th><th>Still delayed</th><th>Daily done</th><th>Daily missed</th><th style="min-width:170px">Performance</th><th>Grade</th>${d.salary_cols ? '<th>Salary</th><th>Deduct %</th><th>Salary fine</th>' : ''}${d.task_cols ? '<th title="Daily FALSE + Weekly / Monthly … not done">Task fine</th>' : ''}${d.show_fine ? '<th>Total fine (Rs)</th>' : ''}</tr></thead><tbody>
     ${d.rows.map((g) => effRow(g, false) + (g.children || []).map((c) => effRow(c, true)).join('')).join('')}
     ${effRow({ ...T, key: 'TOTAL' }, false).replace('<tr class="', '<tr class="table-active ')}
     </tbody></table>` : '<div class="text-center p-4 muted">No records in this range.</div>'}</div>`;
@@ -838,21 +838,21 @@ async function renderMonthly(q) {
   $('btnExp').onclick = () => {
     const rows = [];
     m.rows.forEach((u) => {
-      rows.push([label, u.key, 'ALL', u.total, u.on_time, u.late, u.late_days, u.pending, u.pending_days, u.daily_done, u.daily_missed, u.pct, u.grade, u.salary, u.deduct_pct, u.fine]);
-      u.departments.forEach((d) => rows.push([label, u.key, d.sub, d.total, d.on_time, d.late, d.late_days, d.pending, d.pending_days, d.daily_done, d.daily_missed, d.pct, d.grade, '', '', '']));
+      rows.push([label, u.key, 'ALL', u.total, u.on_time, u.late, u.late_days, u.pending, u.pending_days, u.daily_done, u.daily_missed, u.pct, u.grade, u.salary, u.deduct_pct, u.pct_fine, u.task_fine, u.fine]);
+      u.departments.forEach((d) => rows.push([label, u.key, d.sub, d.total, d.on_time, d.late, d.late_days, d.pending, d.pending_days, d.daily_done, d.daily_missed, d.pct, d.grade, '', '', '', d.task_fine, '']));
     });
-    exportXlsx(`Performance_${start}_to_${end}`, ['Period', 'User', 'Department', 'Tasks due', 'On time', 'Late', 'Late days', 'Still delayed', 'Delayed days', 'Daily done', 'Daily missed', 'Performance %', 'Grade', 'Salary', 'Deduct %', 'Fine (Rs)'], rows);
+    exportXlsx(`Performance_${start}_to_${end}`, ['Period', 'User', 'Department', 'Tasks due', 'On time', 'Late', 'Late days', 'Still delayed', 'Delayed days', 'Daily done', 'Daily missed', 'Performance %', 'Grade', 'Salary', 'Deduct %', 'Salary fine (Rs)', 'Task fine (Rs)', 'Total fine (Rs)'], rows);
   };
-  $('out').innerHTML = m.rows.length ? `<table class="table table-sm table-bordered table-hover tbl mb-0"><thead><tr><th>#</th><th>User</th><th>Tasks due</th><th>On time</th><th>Late (days)</th><th>Still delayed (days)</th><th>Daily done</th><th>Daily missed</th><th style="min-width:170px">Performance</th><th>Grade</th><th>Salary</th><th>Deduct %</th><th>Fine (Rs)</th><th></th></tr></thead><tbody>
-    ${m.rows.map((u, i) => `<tr><td>${i + 1}</td><td><b>${esc(u.key)}</b></td><td>${u.total}</td><td class="text-success">${u.on_time}</td><td class="text-warning">${u.late} (${u.late_days})</td><td class="text-danger">${u.pending} (${u.pending_days})</td><td>${u.daily_done}</td><td class="text-danger">${u.daily_missed}</td><td>${pctBar(u.pct)}</td><td class="grade">${esc(u.grade)}</td><td>${money(u.salary)}</td><td>${u.deduct_pct}%</td><td><b>${money(u.fine)}</b></td><td><button class="btn btn-sm btn-outline-primary py-0" data-i="${i}">Details</button></td></tr>`).join('')}
+  $('out').innerHTML = m.rows.length ? `<table class="table table-sm table-bordered table-hover tbl mb-0"><thead><tr><th>#</th><th>User</th><th>Tasks due</th><th>On time</th><th>Late (days)</th><th>Still delayed (days)</th><th>Daily done</th><th>Daily missed</th><th style="min-width:170px">Performance</th><th>Grade</th><th>Salary</th><th>Deduct %</th><th>Salary fine</th><th>Task fine</th><th>Total fine (Rs)</th><th></th></tr></thead><tbody>
+    ${m.rows.map((u, i) => `<tr><td>${i + 1}</td><td><b>${esc(u.key)}</b></td><td>${u.total}</td><td class="text-success">${u.on_time}</td><td class="text-warning">${u.late} (${u.late_days})</td><td class="text-danger">${u.pending} (${u.pending_days})</td><td>${u.daily_done}</td><td class="text-danger">${u.daily_missed}</td><td>${pctBar(u.pct)}</td><td class="grade">${esc(u.grade)}</td><td>${money(u.salary)}</td><td>${u.deduct_pct}%</td><td>${money(u.pct_fine)}</td><td>${money(u.task_fine)}</td><td><b>${money(u.fine)}</b></td><td><button class="btn btn-sm btn-outline-primary py-0" data-i="${i}">Details</button></td></tr>`).join('')}
     </tbody></table>` : '<div class="text-center p-4 muted">No records in this date range.</div>';
   $('out').onclick = (ev) => {
     const b = ev.target.closest('[data-i]'); if (!b) return;
     const u = m.rows[+b.dataset.i];
-    showModal(`${u.key} — ${label}`, `<h6>Department wise</h6><table class="table table-sm table-bordered"><thead><tr><th>Department</th><th>Due</th><th>On time</th><th>Late</th><th>Delayed</th><th>Daily missed</th><th>Performance</th></tr></thead><tbody>
-      ${u.departments.map((d) => `<tr><td>${esc(d.sub)}</td><td>${d.total}</td><td>${d.on_time}</td><td>${d.late}</td><td>${d.pending}</td><td>${d.daily_missed}</td><td>${pctBar(d.pct)}</td></tr>`).join('')}</tbody></table>
-      <h6>Late / delayed / missed (${u.problems.length})</h6><table class="table table-sm table-striped"><thead><tr><th>Due date</th><th>Status</th><th>Days</th><th>Done on</th><th>Company · Branch</th><th>Department</th><th>To-Do</th><th>Remarks</th></tr></thead><tbody>
-      ${u.problems.map((x) => `<tr><td class="text-nowrap">${x.date}</td><td>${esc(x.state)}</td><td>${x.days || ''}</td><td class="text-nowrap">${esc(x.done_date)}</td><td>${esc(x.company)} · ${esc(x.branch)}</td><td>${esc(x.department)}</td><td>${esc(x.checklist)}</td><td>${esc(x.remarks)}</td></tr>`).join('')}</tbody></table>`);
+    showModal(`${u.key} — ${label}`, `<h6>Department wise</h6><table class="table table-sm table-bordered"><thead><tr><th>Department</th><th>Due</th><th>On time</th><th>Late</th><th>Delayed</th><th>Daily missed</th><th>Performance</th><th>Task fine</th></tr></thead><tbody>
+      ${u.departments.map((d) => `<tr><td>${esc(d.sub)}</td><td>${d.total}</td><td>${d.on_time}</td><td>${d.late}</td><td>${d.pending}</td><td>${d.daily_missed}</td><td>${pctBar(d.pct)}</td><td>${money(d.task_fine)}</td></tr>`).join('')}</tbody></table>
+      <h6>Late / delayed / missed (${u.problems.length})</h6><table class="table table-sm table-striped"><thead><tr><th>Due date</th><th>Status</th><th>Days</th><th>Done on</th><th>Company · Branch</th><th>Department</th><th>To-Do</th><th>Task fine</th><th>Remarks</th></tr></thead><tbody>
+      ${u.problems.map((x) => `<tr><td class="text-nowrap">${x.date}</td><td>${esc(x.state)}</td><td>${x.days || ''}</td><td class="text-nowrap">${esc(x.done_date)}</td><td>${esc(x.company)} · ${esc(x.branch)}</td><td>${esc(x.department)}</td><td>${esc(x.checklist)}</td><td>${x.fine ? money(x.fine) : ''}</td><td>${esc(x.remarks)}</td></tr>`).join('')}</tbody></table>`);
   };
 }
 
@@ -1321,7 +1321,7 @@ function renderSettings() {
       <b>Triggered</b> (Recurrence = Triggered): shown last on Tasks, tick only when it happens; never due, never FALSE, not counted.<br>
       <b>Points</b>: on time / daily done = 1 · done late = 1 − <code>LATE_CUT_PER_DAY</code>% for every late day (never below 0) · still delayed = <code>PENDING_POINTS</code> · daily missed = 0.<br>
       <b>Performance %</b> = points ÷ tasks due × 100 for the chosen dates.<br>
-      <b>Fine</b> (FINE_MODE = PERCENT) = monthly salary × the % from <code>FINE_PCT_SLABS</code> for the month's performance. Set each user's salary in <b>Users</b>; salary 0 = no fine. There is no per-task fine and no department fine.<br>
+      <b>Fine</b> — FINE_MODE: <b>PERCENT</b> = monthly salary × the % from <code>FINE_PCT_SLABS</code> for the month's performance (set salary in <b>Users</b>; 0 = none) · <b>TASK</b> = fixed Rs per task not done: <code>TASK_FINE_DAILY</code> for each Daily FALSE, bigger amounts for Weekly / Fortnightly / Monthly / Quarterly-Yearly tasks not done (Delayed or FALSE); done late from the Delayed tab = <code>TASK_FINE_LATE_PCT</code> % of it · <b>BOTH</b> = the two added together. Triggered tasks never get a fine.<br>
       <b>Friday</b>: only <b>RC</b> is off. Companies in <code>WORK_ON_OFF_DAY_COMPANIES</code> (RCG, Modiano, Aero) work on Friday.<br>
       <b>Department Head</b> (Users → role Department Head + department): sees the Tasks, Delayed list and every report of all officers of that department, for follow-up.<br>
       <span class="muted"><b>Example:</b> a month with 200 daily tasks (190 done) and 20 monthly tasks (15 on time, 3 done 4 days late, 2 still delayed): points = 190 + 15 + 3×0.8 + 0 = 207.4 → 207.4 ÷ 220 = 94.3% → grade A → 2% of Rs 50,000 = Rs 1,000 fine.</span>
@@ -1334,7 +1334,7 @@ function renderSettings() {
       <div class="small muted mt-1">Admin always sees every page. "Type" decides what the role is allowed to do in the database: Officer-type roles see only their own data; Head-type roles see their whole department. Users see the change after they refresh.</div></div>
     <form class="panel" id="sf"><h6>Performance, fine &amp; day rules</h6>
     <table class="table table-sm table-bordered mb-2"><thead><tr><th>Setting</th><th style="width:38%">Value</th><th>Help</th></tr></thead><tbody>
-    ${L.DEFAULT_SETTINGS.map(([k, , note]) => `<tr><td class="small fw-bold">${k}</td><td>${k === 'FINE_MODE' ? `<select name="${k}" class="form-select form-select-sm">${['NONE', 'PERCENT'].map((m) => `<option ${m === String(S.settings[k]).toUpperCase() ? 'selected' : ''}>${m}</option>`).join('')}</select>` : `<input name="${k}" value="${esc(S.settings[k])}" class="form-control form-control-sm">`}</td><td class="small muted">${esc(note)}</td></tr>`).join('')}
+    ${L.DEFAULT_SETTINGS.map(([k, , note]) => `<tr><td class="small fw-bold">${k}</td><td>${k === 'FINE_MODE' ? `<select name="${k}" class="form-select form-select-sm">${['NONE', 'PERCENT', 'TASK', 'BOTH'].map((m) => `<option ${m === String(S.settings[k]).toUpperCase() ? 'selected' : ''}>${m}</option>`).join('')}</select>` : `<input name="${k}" value="${esc(S.settings[k])}" class="form-control form-control-sm">`}</td><td class="small muted">${esc(note)}</td></tr>`).join('')}
     </tbody></table><button class="btn btn-primary btn-sm">Save Settings</button></form></div>
     <div class="col-lg-4">
       <div class="panel"><h6>Import / update from Google Sheet (.xlsx)</h6><div class="small muted mb-2">Google Sheets → File → Download → Microsoft Excel (.xlsx). The task sheet can have any name (Sort_List, Sheet1 …); it is found by its headers (<b>To-Do</b>, <b>1st</b> …) — the Playbook sheet <b>Sort_List</b> works as it is. Column <b>1st (G)</b> = the user of the task; logins are made by you in <b>Users</b> (the import lists names that have no login yet).<br>Tasks now in database: <b>${S.tasks.length}</b>.</div>

@@ -18,7 +18,14 @@ export const notCounted = (r) => ['extra', 'trigger'].includes(norm(r.source)) |
 
 export const DEFAULT_SETTINGS = [
   ['APP_TITLE', 'Playbook Dashboard', 'Name shown at the top of the portal.'],
-  ['FINE_MODE', 'PERCENT', 'Fine: NONE = no fine · PERCENT = % of monthly salary by the performance score (slabs below). There is no per-task fine.'],
+  ['FINE_MODE', 'BOTH', 'Fine: NONE = no fine · PERCENT = % of monthly salary by the performance score (slabs below) · TASK = fixed Rs per task not done (amounts below) · BOTH = salary % + per-task fine together.'],
+  ['TASK_FINE_DAILY', '50', 'Per-task fine (Rs) for one Daily task left FALSE (not ticked by 11 PM).'],
+  ['TASK_FINE_WEEKLY', '200', 'Per-task fine (Rs) for one Weekly task not done on its day (still Delayed, or set FALSE).'],
+  ['TASK_FINE_FORTNIGHTLY', '300', 'Per-task fine (Rs) for one Fortnightly task not done on its date.'],
+  ['TASK_FINE_MONTHLY', '500', 'Per-task fine (Rs) for one Monthly task not done on its date.'],
+  ['TASK_FINE_QUARTERLY', '1000', 'Per-task fine (Rs) for one Quarterly / Yearly task not done on its date.'],
+  ['TASK_FINE_LATE_PCT', '0', 'A Weekly / Monthly … task finished LATE from the Delayed tab pays this % of its fine (0 = no fine once done, 50 = half, 100 = full). Still pending = full fine.'],
+  ['TASK_FINE_TRIGGERED', '0', 'Triggered tasks are never counted; keep 0.'],
   ['LATE_CUT_PER_DAY', '5', 'A Weekly / Monthly … task done late earns less: every late day cuts this % of that task\'s point (5 = 5% per day; 20 days late = 0 points).'],
   ['PENDING_POINTS', '0', 'Points (0–1) a still-pending delayed task gets in the score. 0 = counts like not done until it is finished.'],
   ['FINE_PCT_SLABS', '95:0,85:2,75:5,60:10,0:15', 'Salary cut by monthly performance %, highest first. 95:0 = 95% or more → 0% · 85:2 = 85–94.9% → 2% · 75:5 → 5% · 60:10 → 10% · 0:15 = below 60% → 15% of the user\'s monthly salary (set salary in Users).'],
@@ -278,7 +285,11 @@ export function fineCtx(s) {
   const mode = String(s.FINE_MODE || 'PERCENT').toUpperCase();
   const cut = Number(s.LATE_CUT_PER_DAY);
   const pend = Number(s.PENDING_POINTS);
-  return { mode, pctOn: mode === 'PERCENT' || mode === 'BOTH', slabs: parseSlabs(s.FINE_PCT_SLABS), grades: parseSlabs(s.GRADE_SLABS),
+  const num = (k, d) => { const n = Number(s[k]); return Number.isNaN(n) ? d : Math.max(0, n); };
+  const taskFine = { 'Daily': num('TASK_FINE_DAILY', 50), 'Weekly': num('TASK_FINE_WEEKLY', 200), 'Fortnightly': num('TASK_FINE_FORTNIGHTLY', 300),
+    'Monthly': num('TASK_FINE_MONTHLY', 500), 'Quarterly / Yearly': num('TASK_FINE_QUARTERLY', 1000) };
+  return { mode, pctOn: mode === 'PERCENT' || mode === 'BOTH', taskOn: mode === 'TASK' || mode === 'BOTH', taskFine, latePct: Math.min(100, num('TASK_FINE_LATE_PCT', 0)),
+    slabs: parseSlabs(s.FINE_PCT_SLABS), grades: parseSlabs(s.GRADE_SLABS),
     cut: Number.isNaN(cut) ? 5 : Math.max(0, cut), pend: Number.isNaN(pend) ? 0 : Math.min(1, Math.max(0, pend)) };
 }
 
@@ -296,6 +307,17 @@ export function recPoints(r, fc, today) {
   if (st === 'on_time' || st === 'daily_done') return 1;
   if (st === 'late') return Math.max(0, 1 - (fc.cut / 100) * (Number(r.delay_days) || 0));
   if (st === 'pending') return fc.pend;
+  return 0;
+}
+
+/** Per-task fine (Rs) of one record: Daily FALSE → daily fine; Weekly / Monthly … not done (pending or FALSE) → its bigger fine; done late → TASK_FINE_LATE_PCT % of it. */
+export function recFine(r, fc) {
+  if (!fc.taskOn) return 0;
+  const st = recState(r);
+  const b = st.startsWith('daily') ? 'Daily' : bucket({ recurrence: r.recurrence, target: '' });
+  const amt = fc.taskFine[b] ?? fc.taskFine.Daily;
+  if (st === 'daily_missed' || st === 'pending' || st === 'missed') return amt;
+  if (st === 'late') return Math.round(amt * fc.latePct / 100);
   return 0;
 }
 
@@ -318,10 +340,10 @@ export function efficiency(recs, f, s, salaries = new Map(), userLock = null, to
   const rows0 = filterRecords(recs, { ...f, status: 'ALL' }, userLock).filter((r) => !notCounted(r));
   const fc = fineCtx(s);
   const blank = (key, subKey = '') => ({ key, sub: subKey, total: 0, points: 0, on_time: 0, late: 0, late_days: 0, pending: 0, pending_days: 0,
-    missed: 0, daily_done: 0, daily_missed: 0, users: new Set() });
+    missed: 0, daily_done: 0, daily_missed: 0, task_fine: 0, users: new Set() });
   const add = (g, r) => {
     const st = recState(r);
-    g.total++; g.points += recPoints(r, fc, today); g.users.add(norm(r.user));
+    g.total++; g.points += recPoints(r, fc, today); g.task_fine += recFine(r, fc); g.users.add(norm(r.user));
     if (st === 'late') { g.late++; g.late_days += Number(r.delay_days) || 0; } else if (st === 'pending') { g.pending++; g.pending_days += lateDays(r, today || r.date); } else g[st]++;
   };
   const agg = new Map(), subs = new Map();
@@ -345,7 +367,8 @@ export function efficiency(recs, f, s, salaries = new Map(), userLock = null, to
     g.n_users = g.users.size; delete g.users;
     g.salary = userKey ? (salaries.get(norm(userKey)) || 0) : 0;
     g.deduct_pct = (fc.pctOn && userKey) ? (Number(slabFor(fc.slabs, g.pct)) || 0) : 0;
-    g.fine = Math.round(g.salary * g.deduct_pct / 100);
+    g.pct_fine = Math.round(g.salary * g.deduct_pct / 100);
+    g.fine = g.pct_fine + g.task_fine;     // salary % fine (users only) + per-task fines
     return g;
   };
   const timeLike = (k) => k === 'date' || k === 'month';
@@ -356,26 +379,29 @@ export function efficiency(recs, f, s, salaries = new Map(), userLock = null, to
     const all = [...subs.values()].map((g) => finish(g, sub === 'user' ? g.sub : ''));
     rows.forEach((g) => {
       g.children = all.filter((c) => c.key === g.key).sort(sorter(sub, 'sub'));
-      if (sub === 'user') g.fine = g.children.reduce((n, c) => n + c.fine, 0);   // department / company fine = its users' fines
+      if (sub === 'user') { g.pct_fine = g.children.reduce((n, c) => n + c.pct_fine, 0); g.fine = g.pct_fine + g.task_fine; }   // department / company fine = its users' fines
     });
   }
   const tot = blank('Total');
   for (const r of rows0) add(tot, r);
   finish(tot, '');
-  tot.fine = rows.reduce((n, g) => n + (g.fine || 0), 0);
-  return { rows, totals: tot, group_by: by, sub_group: sub, mode: fc.mode, show_fine: fc.pctOn && (by === 'user' || sub === 'user') };
+  tot.pct_fine = rows.reduce((n, g) => n + (g.pct_fine || 0), 0);
+  tot.fine = tot.pct_fine + tot.task_fine;
+  const salaryCols = fc.pctOn && (by === 'user' || sub === 'user');
+  return { rows, totals: tot, group_by: by, sub_group: sub, mode: fc.mode, show_fine: salaryCols || fc.taskOn, salary_cols: salaryCols, task_cols: fc.taskOn };
 }
 
 /** Performance per user for a month ("2026-11") or a date range ({start, end}), with department split and the late / pending list. */
 export function monthly(recs, ym, s, salaries = new Map(), user = null, today = '') {
   const { start, end } = typeof ym === 'string' ? monthBounds(ym) : ym;
   const eff = efficiency(recs, { start, end, user: user || '', group_by: 'user', sub_group: 'department' }, s, salaries, null, today);
+  const fc = fineCtx(s);
   const inRange = recs.filter((r) => r.date >= start && r.date <= end && (!user || norm(r.user) === norm(user)) && !notCounted(r));
   const rows = [...eff.rows].sort((a, b) => b.pct - a.pct).map((u) => {
     const mine = inRange.filter((r) => norm(r.user) === norm(u.key));
     const problems = mine.filter((r) => ['late', 'pending', 'missed', 'daily_missed'].includes(recState(r))).sort((a, b) => (a.date < b.date ? -1 : 1))
       .map((r) => ({ date: r.date, state: STATE_LABEL[recState(r)], days: lateDays(r, today || end), done_date: r.done_date || '', company: r.company, branch: r.branch,
-        department: r.department, sub_depart: r.task_type, checklist: r.checklist, recurrence: r.recurrence, remarks: r.remarks }));
+        department: r.department, sub_depart: r.task_type, checklist: r.checklist, recurrence: r.recurrence, remarks: r.remarks, fine: recFine(r, fc) }));
     return { ...u, departments: u.children || [], problems };
   });
   return { month: typeof ym === 'string' ? ym : `${start} → ${end}`, start, end, rows, mode: eff.mode, totals: eff.totals };

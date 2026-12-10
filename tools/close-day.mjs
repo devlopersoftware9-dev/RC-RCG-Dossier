@@ -89,7 +89,7 @@ export async function closeDays(db, { now = Date.now(), dryRun = false } = {}) {
       if (!dryRun) {
         await db.collection('monthly').doc(prev).set({ month: prev, generated_at: ts, rows: m.rows.map((u) => ({ user: u.key, total: u.total, on_time: u.on_time,
           late: u.late, late_days: u.late_days, pending: u.pending, daily_done: u.daily_done, daily_missed: u.daily_missed, pct: u.pct, grade: u.grade,
-          salary: u.salary, deduct_pct: u.deduct_pct, fine: u.fine })) });
+          salary: u.salary, deduct_pct: u.deduct_pct, pct_fine: u.pct_fine, task_fine: u.task_fine, fine: u.fine })) });
       }
       report.monthly = prev;
     }
