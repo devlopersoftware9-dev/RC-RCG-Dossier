@@ -8,8 +8,8 @@ import {
   getFirestore, doc, getDoc as _getDoc, getDocs as _getDocs, setDoc as _setDoc, updateDoc as _updateDoc, deleteDoc as _deleteDoc, collection, query, where,
   writeBatch as _writeBatch, addDoc as _addDoc, onSnapshot, orderBy, limit, runTransaction as _runTransaction, arrayUnion,
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
-import * as L from './logic.js?v=2';
-import { firebaseConfig, EMAIL_DOMAIN } from './firebase-config.js?v=2';
+import * as L from './logic.js?v=3';
+import { firebaseConfig, EMAIL_DOMAIN } from './firebase-config.js?v=3';
 
 const fbApp = initializeApp(firebaseConfig);
 const auth = getAuth(fbApp);
@@ -354,6 +354,15 @@ async function saveMonthly(ym, recs) {
 
 // ------------------------------------------------------------------ layout
 const homePath = () => { const p = S.pages[0] || 'tasks'; return p === 'admin' ? 'admin/tasks' : p; };
+/** Logged-in user's department(s) and company(ies): Head = own department; Officer = from their tasks. */
+function whoInfo() {
+  if (S.isAdmin) return '';
+  const mine = (S.tasks || []).filter((t) => L.norm(t.user) === S.prof.username_lc);
+  const uniq = (a) => [...new Set(a.filter(Boolean))].sort().join(', ');
+  const dept = S.isHead ? (S.prof.department || '') : uniq(mine.map((t) => t.depart));
+  const co = uniq([S.prof.company, ...mine.map((t) => t.company)]);
+  return [S.isHead ? 'Head' : 'Officer', dept && 'Dept: ' + dept, co && 'Company: ' + co].filter(Boolean).join(' · ');
+}
 function shell(active, inner) {
   const tab = (id, label, path) => `<li class="nav-item"><a class="nav-link ${active === id ? 'active' : ''}" href="#/${path}">${label}</a></li>`;
   return `<div class="container-fluid py-2">
@@ -361,7 +370,7 @@ function shell(active, inner) {
       <a href="#/${homePath()}" class="app-title text-dark text-decoration-none">${esc(S.settings.APP_TITLE)}</a>
       <div class="d-flex align-items-center gap-2">
         <span class="muted small">${today()} · ${L.dayName(today())}</span>
-        <span class="badge bg-success py-2">User: ${esc(S.prof.username)}${S.isAdmin ? ' (Admin)' : S.isHead ? ` (Head: ${esc(S.prof.department)})` : ''}</span>
+        <span class="badge bg-success py-2 who-badge" title="${esc(whoInfo())}">👤 ${esc(S.prof.username)}${S.isAdmin ? ' · Admin' : ''}${whoInfo() ? ` <span class="fw-normal">· ${esc(whoInfo())}</span>` : ''}</span>
         <button class="btn btn-sm btn-outline-secondary" id="btnTheme" title="Light / Dark">${document.documentElement.dataset.bsTheme === 'dark' ? '☀️' : '🌙'}</button>
         <a class="btn btn-sm btn-outline-secondary" href="#/password">Password</a>
         <button class="btn btn-sm btn-outline-danger" id="btnLogout">Logout</button>
