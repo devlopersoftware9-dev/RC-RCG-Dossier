@@ -73,7 +73,8 @@ export async function closeDays(db, { now = Date.now(), dryRun = false } = {}) {
     report.check = { tasks: tasks.length, task_users: new Set(tasks.map((t) => L.norm(t.user))).size, meta: (await db.collection('settings').doc('tasks_meta').get()).data() || null,
       logins: users.map((u) => ({ user: u.username, role: u.role, closed_until: u.closed_until || '',
         tasks: groups.filter((g) => L.norm(g.user) === u.username_lc).length,
-        today: L.todayTasks(groups, [], today, opts, u.username, true).length })) };
+        today: L.todayTasks(groups, [], today, opts, u.username, true).length })),
+      last_logs: (await db.collection('logs').orderBy('ts', 'desc').limit(8).get()).docs.map((d) => `${d.data().ts} ${d.data().user} ${d.data().action}: ${String(d.data().detail || '').slice(0, 160)}`) };
   }
 
   // 3) month-end snapshot of last month (same as the portal's automatic one)

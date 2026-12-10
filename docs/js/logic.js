@@ -202,7 +202,7 @@ export function todayTasks(groups, recs, d, opts, user = null, withTriggers = fa
 
 export function categoryTasks(groups, recs, d, opts, kind, value, user = null) {
   const idx = indexRecords(recs.filter((r) => r.date === d));
-  return sortGroups(groups.filter((g) => norm(kind === 'branch' ? g.branch : g.depart) === norm(value)
+  return sortGroups(groups.filter((g) => (kind === 'all' || norm(kind === 'branch' ? g.branch : g.depart) === norm(value))
     && (user == null || norm(g.user) === norm(user)))
     .map((g) => ({ ...attach(g, idx, d), due_today: isScheduled(g, d, opts) })));
 }

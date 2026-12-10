@@ -8,8 +8,8 @@ import {
   getFirestore, doc, getDoc as _getDoc, getDocs as _getDocs, setDoc as _setDoc, updateDoc as _updateDoc, deleteDoc as _deleteDoc, collection, query, where,
   writeBatch as _writeBatch, addDoc as _addDoc, onSnapshot, orderBy, limit, runTransaction as _runTransaction, arrayUnion,
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
-import * as L from './logic.js?v=1';
-import { firebaseConfig, EMAIL_DOMAIN } from './firebase-config.js?v=1';
+import * as L from './logic.js?v=2';
+import { firebaseConfig, EMAIL_DOMAIN } from './firebase-config.js?v=2';
 
 const fbApp = initializeApp(firebaseConfig);
 const auth = getAuth(fbApp);
@@ -557,13 +557,13 @@ async function renderTasks(q) {
   const ACT = ['Done (TRUE)', 'Remarks', 'Evidence'];
   const head = tab === 'today'
     ? ['Company', 'Branch', 'Depart', 'Sub-Depart', 'To-Do', 'SOP / Check List', 'Target Day / Date', 'Recurrence', ...(S.isAdmin ? ['User'] : []), ...ACT]
-    : ['Depart', 'Sub-Depart', 'To-Do', 'Recurrence', 'Target Day / Date', 'Company', 'Branch', 'SOP / Check List', ...(S.isAdmin ? ['User'] : []), 'Due Today', ...ACT];
+    : ['Depart', 'Sub-Depart', 'To-Do', 'Recurrence', 'Target Day / Date', 'Company', 'Branch', 'SOP / Check List', ...(S.isAdmin ? ['User'] : []), 'Due Today', 'Today'];   // view only: ticks are given in Todays Task
   let body = '';
   rows.forEach((r, i) => {
     if (i === 0 || r.bucket !== rows[i - 1].bucket) {
       const n = rows.filter((x) => x.bucket === r.bucket).length;
       body += r.trigger
-        ? `<tr class="grp-row grp-trigger" data-bucket="${esc(r.bucket)}"><td colspan="${head.length}">⚡ Triggered tasks (${n}) — click here to open / close · <span class="fw-normal">tick only when it happened; not counted in performance, never FALSE</span></td></tr>`
+        ? `<tr class="grp-row grp-trigger" data-bucket="${esc(r.bucket)}"><td colspan="${head.length}">⚡ Triggered tasks (${n}) — click to collapse / expand · <span class="fw-normal">tick only when it happened; not counted in performance, never FALSE</span></td></tr>`
         : `<tr class="grp-row" data-bucket="${esc(r.bucket)}"><td colspan="${head.length}">📋 ${esc(r.bucket)} tasks (${n}) ↕ <span class="fw-normal">(click to collapse / expand)</span></td></tr>`;
     }
     const cl = `<button type="button" class="link-btn" data-i="${i}">${esc(r.checklist)}</button>`;
@@ -576,23 +576,23 @@ async function renderTasks(q) {
       + td('Evidence', `<div class="d-flex gap-1 align-items-center"><button type="button" class="btn btn-sm btn-outline-secondary ev-add" title="Take / attach a picture">📷</button>
           <button type="button" class="btn btn-sm btn-outline-info ev-view ${nEv ? '' : 'd-none'}" title="View pictures">🖼 <span class="ev-n">${nEv}</span></button>
           <input type="file" accept="image/*" capture="environment" class="d-none ev-file"></div>`);
-    const cls = 'b-' + r.bucket.replace(/[ /]/g, '') + (r.status ? ' row-done' : '') + (r.trigger ? ' d-none' : '');
+    const cls = 'b-' + r.bucket.replace(/[ /]/g, '') + (r.status ? ' row-done' : '') + '';
     body += tab === 'today'
       ? `<tr class="${cls}" data-i="${i}">${td('Company', esc(r.company))}${td('Branch', esc(r.branch))}${td('Depart', esc(r.depart))}${td('Sub-Depart', `<span class="task-badge">${esc(r.task)}</span>`)}${td('To-Do', cl, 'm-title')}${td('SOP / Check List', sop || '<span class="muted">—</span>')}${td('Target', esc(r.target), 'm-hide')}${td('Recurrence', esc(r.recurrence), 'm-hide')}${S.isAdmin ? td('User', esc(r.user)) : ''}${mark}</tr>`
-      : `<tr class="${cls}" data-i="${i}">${td('Depart', esc(r.depart))}${td('Sub-Depart', esc(r.task))}${td('To-Do', cl, 'm-title')}${td('Recurrence', esc(r.recurrence))}${td('Target', esc(r.target))}${td('Company', esc(r.company))}${td('Branch', esc(r.branch))}${td('SOP / Check List', sop || '<span class="muted">—</span>')}${S.isAdmin ? td('User', esc(r.user)) : ''}${td('Due Today', r.due_today ? '<span class="badge bg-primary">Y</span>' : '<span class="muted">N</span>')}${mark}</tr>`;
+      : `<tr class="${cls}" data-i="${i}">${td('Depart', esc(r.depart))}${td('Sub-Depart', esc(r.task))}${td('To-Do', cl, 'm-title')}${td('Recurrence', esc(r.recurrence))}${td('Target', esc(r.target))}${td('Company', esc(r.company))}${td('Branch', esc(r.branch))}${td('SOP / Check List', sop || '<span class="muted">—</span>')}${S.isAdmin ? td('User', esc(r.user)) : ''}${td('Due Today', r.due_today ? '<span class="badge bg-primary">Y</span>' : '<span class="muted">N</span>')}${td('Today', r.status ? '<span class="badge bg-success">✔ Done</span>' : '<span class="muted">—</span>')}</tr>`;
   });
   const card = (cls, lbl, v, id = '') => `<div class="col-6 col-md-2"><div class="stat-card ${cls}"><div class="lbl">${lbl}</div><div class="val" ${id ? `id="${id}"` : ''}>${v}</div></div></div>`;
   $('main').innerHTML = `<div class="row g-2 mb-2">${card('bg-blue', 'Total Tasks (Today)', st.total, 'cTotal')}${card('bg-teal', 'Completed', st.done, 'cDone')}${card('bg-amber', 'Pending', st.pending, 'cPending')}${card('bg-green', 'Completion Progress', st.pct + '%', 'cPct')}${card('bg-slate', 'This Month Performance', mtd)}<div class="col-6 col-md-2"><a class="text-decoration-none" href="${link('delayed', S.isAdmin && q.user ? { user: q.user } : {})}"><div class="stat-card bg-red"><div class="lbl">Delayed (pending) ↗</div><div class="val">${myDelayed.length}</div></div></a></div></div>
     <div class="night-note mb-2">🔄 Ticks are saved live (<b><span id="pendBox">${marks.length}</span></b> ticked today). At <b>${esc(closeLabel())}</b> the day closes: unticked <b>Daily</b> tasks become FALSE, unticked <b>Weekly / Fortnightly / Monthly / Quarterly / Yearly</b> tasks move to the <b>Delayed</b> tab (with days late) until they are done, and the next day's tasks load. This month's fine: <b>Rs ${fine}</b>.</div>
     <div class="d-flex flex-wrap justify-content-between align-items-start">
-      <div class="pill-bar">${pill('today', '', 'Todays Task', 'success')}${depts.map((d) => pill('dept', d, d, 'primary')).join('')}${branches.map((b) => pill('branch', b, 'Branch: ' + b, 'info')).join('')}</div>
+      <div class="pill-bar">${pill('today', '', 'Todays Task', 'success')}${pill('all', '', S.isAdmin && !viewLc ? 'Full Dossier' : 'My Full Dossier', 'warning')}${depts.map((d) => pill('dept', d, d, 'primary')).join('')}${branches.map((b) => pill('branch', b, 'Branch: ' + b, 'info')).join('')}</div>
       <div class="d-flex gap-2 mb-2">${S.isAdmin ? `<select id="viewAs" class="form-select form-select-sm" title="View as"><option value="">All users</option>${opt(auditorNames(true), q.user || '')}</select>` : ''}
         <button class="btn btn-sm btn-success text-nowrap" id="btnExp">⬇ Export Excel</button></div>
     </div>
     <div class="panel"><div class="table-wrap">${rows.length ? `<table class="table table-bordered table-striped table-hover table-sm tbl tbl-cards mb-0"><thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table>`
-      : `<div class="text-center p-4 muted">${tab === 'today' ? 'No task due today 🎉' : 'No tasks in this tab.'}</div>`}</div></div>`;
+      : `<div class="text-center p-4 muted">${tab === 'today' ? 'No task due today 🎉' : 'No tasks in this tab.'}</div>`}</div></div>${tab !== 'today' ? '<div class="small muted mt-1">👁 View only — tick your tasks in <b>Todays Task</b>.</div>' : ''}`;
   if ($('viewAs')) $('viewAs').onchange = (e) => go('tasks', { tab: tab === 'today' ? '' : tab, v: val, user: e.target.value });
-  $('btnExp').onclick = () => exportXlsx(tab === 'today' ? 'Todays_Task_' + t : val + '_Tasks',
+  $('btnExp').onclick = () => exportXlsx(tab === 'today' ? 'Todays_Task_' + t : (tab === 'all' ? 'Full_Dossier' : val) + '_Tasks',
     ['Group', 'Company', 'Branch', 'Depart', 'Sub-Depart', 'To-Do', 'Details', 'Recurrence', 'Target Day / Date', 'SOP Link', 'Check List Link', 'User', 'Status', 'Remarks'],
     rows.map((r) => [r.bucket, r.company, r.branch, r.depart, r.task, r.checklist, r.details.map((d, k) => `${k + 1}. ${d}`).join('\n'), r.recurrence, r.target, r.sop_url, r.checklist_url, r.user, r.status == null ? '' : (r.status ? 'TRUE' : 'FALSE'), r.remarks]));
   const main = $('main');
