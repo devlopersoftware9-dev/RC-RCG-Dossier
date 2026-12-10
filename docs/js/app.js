@@ -8,8 +8,8 @@ import {
   getFirestore, doc, getDoc as _getDoc, getDocs as _getDocs, setDoc as _setDoc, updateDoc as _updateDoc, deleteDoc as _deleteDoc, collection, query, where,
   writeBatch as _writeBatch, addDoc as _addDoc, onSnapshot, orderBy, limit, runTransaction as _runTransaction, arrayUnion,
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
-import * as L from './logic.js?v=3';
-import { firebaseConfig, EMAIL_DOMAIN } from './firebase-config.js?v=3';
+import * as L from './logic.js?v=4';
+import { firebaseConfig, EMAIL_DOMAIN } from './firebase-config.js?v=4';
 
 const fbApp = initializeApp(firebaseConfig);
 const auth = getAuth(fbApp);
@@ -1712,6 +1712,18 @@ setInterval(checkNewDay, 60 * 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkNewDay(); });
 window.addEventListener('online', () => setTimeout(checkNewDay, 3000));
 window.addEventListener('focus', () => checkNewDay());
+/** New version on the site? (an open tab keeps old code) — reload by itself, at most once per version. */
+const APP_V = (new URL(import.meta.url)).searchParams.get('v') || '';
+async function checkNewVersion() {
+  try {
+    const html = await (await fetch('./?nv=' + Date.now(), { cache: 'no-store' })).text();
+    const v = (html.match(/app\.js\?v=([\w.]+)/) || [])[1];
+    if (v && APP_V && v !== APP_V && sessionStorage.getItem('pbd_reloaded') !== v) { sessionStorage.setItem('pbd_reloaded', v); location.reload(); }
+  } catch (e) { /* offline: try later */ }
+}
+setInterval(checkNewVersion, 5 * 60000);
+window.addEventListener('focus', () => checkNewVersion());
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkNewVersion(); });
 
 async function boot(user) {
   try {
