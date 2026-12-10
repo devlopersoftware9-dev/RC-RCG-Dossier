@@ -69,6 +69,12 @@ export async function closeDays(db, { now = Date.now(), dryRun = false } = {}) {
     report.users = due.map((u) => u.username);
   }
   if (!dryRun) await commitInParts(db, outOps);
+  if (dryRun) {   // health check shown only in a dry run: does every login find its tasks today?
+    report.check = { tasks: tasks.length, task_users: new Set(tasks.map((t) => L.norm(t.user))).size, meta: (await db.collection('settings').doc('tasks_meta').get()).data() || null,
+      logins: users.map((u) => ({ user: u.username, role: u.role, closed_until: u.closed_until || '',
+        tasks: groups.filter((g) => L.norm(g.user) === u.username_lc).length,
+        today: L.todayTasks(groups, [], today, opts, u.username, true).length })) };
+  }
 
   // 3) month-end snapshot of last month (same as the portal's automatic one)
   const prev = L.addDays(today.slice(0, 8) + '01', -1).slice(0, 7);
