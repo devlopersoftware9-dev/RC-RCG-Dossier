@@ -181,3 +181,4 @@ body { font-family: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, sans-
 /* ---- Archive bar on report pages ---- */
 .archive-bar { background: var(--grp-bg); border: 1px dashed var(--panel-border); border-radius: 8px; padding: 6px 12px; font-size: 13.5px; }
 .who-badge { white-space: normal; text-align: left; max-width: 520px; line-height: 1.35; }
+.stat-card .sub { font-size: 12px; font-weight: 600; margin-top: 2px; opacity: .95; }

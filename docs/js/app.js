@@ -8,8 +8,8 @@ import {
   getFirestore, doc, getDoc as _getDoc, getDocs as _getDocs, setDoc as _setDoc, updateDoc as _updateDoc, deleteDoc as _deleteDoc, collection, query, where,
   writeBatch as _writeBatch, addDoc as _addDoc, onSnapshot, orderBy, limit, runTransaction as _runTransaction, arrayUnion,
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
-import * as L from './logic.js?v=4';
-import { firebaseConfig, EMAIL_DOMAIN } from './firebase-config.js?v=4';
+import * as L from './logic.js?v=5';
+import { firebaseConfig, EMAIL_DOMAIN } from './firebase-config.js?v=5';
 
 const fbApp = initializeApp(firebaseConfig);
 const auth = getAuth(fbApp);
@@ -590,8 +590,18 @@ async function renderTasks(q) {
       ? `<tr class="${cls}" data-i="${i}">${td('Company', esc(r.company))}${td('Branch', esc(r.branch))}${td('Depart', esc(r.depart))}${td('Sub-Depart', `<span class="task-badge">${esc(r.task)}</span>`)}${td('To-Do', cl, 'm-title')}${td('SOP / Check List', sop || '<span class="muted">—</span>')}${td('Target', esc(r.target), 'm-hide')}${td('Recurrence', esc(r.recurrence), 'm-hide')}${S.isAdmin ? td('User', esc(r.user)) : ''}${mark}</tr>`
       : `<tr class="${cls}" data-i="${i}">${td('Depart', esc(r.depart))}${td('Sub-Depart', esc(r.task))}${td('To-Do', cl, 'm-title')}${td('Recurrence', esc(r.recurrence))}${td('Target', esc(r.target))}${td('Company', esc(r.company))}${td('Branch', esc(r.branch))}${td('SOP / Check List', sop || '<span class="muted">—</span>')}${S.isAdmin ? td('User', esc(r.user)) : ''}${td('Due Today', r.due_today ? '<span class="badge bg-primary">Y</span>' : '<span class="muted">N</span>')}${td('Today', r.status ? '<span class="badge bg-success">✔ Done</span>' : '<span class="muted">—</span>')}</tr>`;
   });
-  const card = (cls, lbl, v, id = '') => `<div class="col-6 col-md-2"><div class="stat-card ${cls}"><div class="lbl">${lbl}</div><div class="val" ${id ? `id="${id}"` : ''}>${v}</div></div></div>`;
-  $('main').innerHTML = `<div class="row g-2 mb-2">${card('bg-blue', 'Total Tasks (Today)', st.total, 'cTotal')}${card('bg-teal', 'Completed', st.done, 'cDone')}${card('bg-amber', 'Pending', st.pending, 'cPending')}${card('bg-green', 'Completion Progress', st.pct + '%', 'cPct')}${card('bg-slate', 'This Month Performance', mtd)}<div class="col-6 col-md-2"><a class="text-decoration-none" href="${link('delayed', S.isAdmin && q.user ? { user: q.user } : {})}"><div class="stat-card bg-red"><div class="lbl">Delayed (pending) ↗</div><div class="val">${myDelayed.length}</div></div></a></div></div>
+  const trigRows = tab === 'today' ? rows.filter((x) => x.trigger) : [];
+  const trigTxt = () => { const n = trigRows.filter((x) => x.status).length; return trigRows.length ? `⚡ Triggered: ${n} / ${trigRows.length} ticked` : ''; };
+  const card = (cls, lbl, v, id = '', sub = '') => `<div class="col-6 col-md-2"><div class="stat-card ${cls}"><div class="lbl">${lbl}</div><div class="val" ${id ? `id="${id}"` : ''}>${v}</div>${sub}</div></div>`;
+  const subLine = (id) => (trigRows.length ? `<div class="sub" id="${id}">${trigTxt()}</div>` : '');
+  /** Cards update live on every tick (here and from other computers). Triggered ticks are shown apart: they never count in performance. */
+  const updCards = () => {
+    if (!$('cDone')) return;
+    const s2 = L.stats(rows.filter((x) => !x.trigger));
+    $('cTotal').textContent = s2.total; $('cDone').textContent = s2.done; $('cPending').textContent = s2.pending; $('cPct').textContent = s2.pct + '%';
+    ['cTrigA', 'cTrigB'].forEach((k) => { if ($(k)) $(k).textContent = trigTxt(); });
+  };
+  $('main').innerHTML = `<div class="row g-2 mb-2">${card('bg-blue', 'Total Tasks (Today)', st.total, 'cTotal', subLine('cTrigA'))}${card('bg-teal', 'Completed', st.done, 'cDone', subLine('cTrigB'))}${card('bg-amber', 'Pending', st.pending, 'cPending')}${card('bg-green', 'Completion Progress', st.pct + '%', 'cPct')}${card('bg-slate', 'This Month Performance', mtd)}<div class="col-6 col-md-2"><a class="text-decoration-none" href="${link('delayed', S.isAdmin && q.user ? { user: q.user } : {})}"><div class="stat-card bg-red"><div class="lbl">Delayed (pending) ↗</div><div class="val">${myDelayed.length}</div></div></a></div></div>
     <div class="night-note mb-2">🔄 Ticks are saved live (<b><span id="pendBox">${marks.length}</span></b> ticked today). At <b>${esc(closeLabel())}</b> the day closes: unticked <b>Daily</b> tasks become FALSE, unticked <b>Weekly / Fortnightly / Monthly / Quarterly / Yearly</b> tasks move to the <b>Delayed</b> tab (with days late) until they are done, and the next day's tasks load. This month's fine: <b>Rs ${fine}</b>.</div>
     <div class="d-flex flex-wrap justify-content-between align-items-start">
       <div class="pill-bar">${pill('today', '', 'Todays Task', 'success')}${pill('all', '', S.isAdmin && !viewLc ? 'Full Dossier' : 'My Full Dossier', 'warning')}${depts.map((d) => pill('dept', d, d, 'primary')).join('')}${branches.map((b) => pill('branch', b, 'Branch: ' + b, 'info')).join('')}</div>
@@ -665,8 +675,7 @@ async function renderTasks(q) {
       await saveRow(tr, r, null);
       toast((box.checked ? '✔ Done' : '✖ Not done') + ` — saved; the day closes at ${closeLabel()}`, box.checked ? 'success' : 'secondary');
       if (tab === 'today') {
-        const s2 = L.stats(rows.filter((x) => !x.trigger));
-        $('cDone').textContent = s2.done; $('cPending').textContent = s2.pending; $('cPct').textContent = s2.pct + '%';
+        updCards();
       }
       clearCache();
     } catch (e) { if (fromBox) box.checked = !box.checked; fail(e); } finally { tr.classList.remove('saving'); }
@@ -694,8 +703,7 @@ async function renderTasks(q) {
     });
     if ($('pendBox')) $('pendBox').textContent = snap.size;
     if (tab === 'today' && $('cDone')) {
-      const s2 = L.stats(rows.filter((x) => !x.trigger));
-      $('cDone').textContent = s2.done; $('cPending').textContent = s2.pending; $('cPct').textContent = s2.pct + '%';
+      updCards();
     }
   }, (e) => console.warn('live', e));
 }
