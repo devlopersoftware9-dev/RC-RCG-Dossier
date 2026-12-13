@@ -8,8 +8,8 @@ import {
   getFirestore, doc, getDoc as _getDoc, getDocs as _getDocs, setDoc as _setDoc, updateDoc as _updateDoc, deleteDoc as _deleteDoc, collection, query, where,
   writeBatch as _writeBatch, addDoc as _addDoc, onSnapshot, orderBy, limit, runTransaction as _runTransaction, arrayUnion,
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
-import * as L from './logic.js?v=6';
-import { firebaseConfig, EMAIL_DOMAIN } from './firebase-config.js?v=6';
+import * as L from './logic.js?v=7';
+import { firebaseConfig, EMAIL_DOMAIN } from './firebase-config.js?v=7';
 
 const fbApp = initializeApp(firebaseConfig);
 const auth = getAuth(fbApp);
@@ -942,7 +942,10 @@ function renderAdminTasks(q) {
       <button class="btn btn-outline-primary btn-sm">Filter</button><span class="muted small">${list.length} of ${S.tasks.filter(mine).length} rows</span></form>
       <div class="small muted mt-1">One row = one check-list point. Rows with the same Check List, Task, Branch and User show as one line in the portal. Use <b>＋ Point</b> to add another point to the same check list.</div></div>
     ${S.isAdmin ? '' : '<div class="small muted mb-1 px-1">You can add your own tasks and change Recurrence, Target, SOP etc. Every change is saved in the 📜 Change log (old → new). Only the admin can hide or delete a task.</div>'}
-    <div class="panel">${S.isAdmin ? '<div class="d-flex gap-2 mb-2"><button class="btn btn-sm btn-outline-warning" data-act="hide">Hide selected</button><button class="btn btn-sm btn-outline-success" data-act="unhide">Unhide selected</button><button class="btn btn-sm btn-outline-danger" data-act="delete">Delete selected</button></div>' : ''}
+    <div class="panel">${S.isAdmin ? `<div class="d-flex gap-2 mb-2"><button class="btn btn-sm btn-outline-warning" data-act="hide">Hide selected</button><button class="btn btn-sm btn-outline-success" data-act="unhide">Unhide selected</button><button class="btn btn-sm btn-outline-danger" data-act="delete">Delete selected</button>
+      <span class="ms-2 d-inline-flex gap-1 align-items-center"><b class="small">Give selected to:</b><input id="giveTo" list="giveList" class="form-control form-control-sm" style="width:180px" placeholder="New user name"><datalist id="giveList">${S.users.filter((u) => u.active && !u.replaced_by && u.role !== 'Admin').map((u) => `<option value="${esc(u.username)}">`).join('')}</datalist>
+      <select id="giveAs" class="form-select form-select-sm" style="width:auto" title="Which column gets the new name"><option value="user">as 1st (main)</option><option value="user2">as 2nd</option><option value="user3">as 3rd</option></select><button class="btn btn-sm btn-primary" id="btnGive">Give</button></span></div>
+      <div class="small muted mb-2">New employee: make the login in <b>Users</b> → filter here by the old user → tick the box at the top (select all) → write the new name → <b>Give</b>. Old TRUE/FALSE history stays under the old name; new days go to the new user.</div>` : ''}
     <div class="table-wrap"><table class="table table-sm table-bordered table-hover tbl mb-0"><thead><tr>${S.isAdmin ? '<th><input type="checkbox" id="selAll" class="form-check-input"></th>' : ''}<th>Today</th><th>Depart</th><th>To-Do</th><th>Detail</th><th>Sub-Depart</th><th>User</th><th>Recurrence</th><th>Target</th><th>Companation</th><th>Branch</th><th>SOP</th><th>Status</th><th style="min-width:120px"></th></tr></thead><tbody>
     ${list.slice(0, 2000).map((x) => `<tr class="${x.hidden ? 'hidden-row' : ''}">${S.isAdmin ? `<td><input type="checkbox" class="form-check-input sel" value="${x.id}"></td>` : ''}<td>${L.isScheduled(x, t, opts()) && !x.hidden ? '<span class="badge bg-primary">Y</span>' : 'N'}</td>
       <td>${esc(x.depart)}</td><td>${esc(x.checklist)}</td><td class="small">${esc(x.detail)}</td><td>${esc(x.task)}</td><td>${esc(x.user)}</td><td>${esc(x.recurrence)}</td><td>${esc(x.target)}${x.target_month ? ' / M' + esc(x.target_month) : ''}</td><td>${esc(x.company)}</td><td>${esc(x.branch)}</td>
@@ -952,6 +955,33 @@ function renderAdminTasks(q) {
     </tbody></table></div></div>`);
   $('tf').onsubmit = (ev) => { ev.preventDefault(); go('admin/tasks', readForm(ev.target)); };
   if ($('selAll')) $('selAll').onchange = (e) => document.querySelectorAll('.sel').forEach((c) => { c.checked = e.target.checked; });
+  if ($('btnGive')) $('btnGive').onclick = async () => {
+    const ids = [...document.querySelectorAll('.sel:checked')].map((c) => c.value);
+    const name = ($('giveTo').value || '').trim().replace(/\s+/g, ' '), col = $('giveAs').value;
+    if (!ids.length) return toast('Select task rows first', 'warning');
+    if (!name) return toast('Write the new user name', 'warning');
+    const login = S.users.find((u) => u.username_lc === L.norm(name) && !u.replaced_by);
+    const nice = login ? login.username : name;
+    const label = { user: '1st', user2: '2nd', user3: '3rd' }[col];
+    if (!await askConfirm(`Give ${ids.length} task row(s) to "${nice}" (${label})?${login ? '' : ' Note: no login with this name yet — make it in Users, or the tasks will show for nobody.'}`, 'Give')) return;
+    try {
+      const ts = nowText();
+      for (let i = 0; i < ids.length; i += 200) {
+        const b = writeBatch(db), lb = writeBatch(db);
+        ids.slice(i, i + 200).forEach((id) => {
+          const x = S.tasks.find((k) => k.id === id) || {};
+          const upd = col === 'user' ? { user: nice, user_lc: L.norm(nice) } : { [col]: nice };
+          b.update(doc(db, 'tasks', id), upd);
+          lb.set(doc(collection(db, 'task_log')), logEntry(x, 'EDIT', id, ts, [{ field: col, label: label + ' user', from: x[col] || '', to: nice }]));
+        });
+        await b.commit(); await lb.commit().catch(() => {});
+      }
+      log('GIVE_TASKS', `${ids.length} row(s) → ${nice} (${label})`);
+      await loadTasks(true);
+      toast(`✔ ${ids.length} row(s) given to ${nice}`, 'success');
+      renderAdminTasks({ ...q, user: col === 'user' ? nice : q.user });
+    } catch (e) { fail(e); }
+  };
   document.querySelectorAll('[data-act]').forEach((b) => {
     b.onclick = async () => {
       const ids = [...document.querySelectorAll('.sel:checked')].map((c) => c.value);
